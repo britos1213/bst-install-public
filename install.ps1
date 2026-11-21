@@ -1292,6 +1292,21 @@ function Menu-LimpezaBST {
                 '8' { Desinstalar-IndividualBST }
                 '9' { Otimizacao-EnxutaBST }
                 '10' { Limpeza-InteligenteBST }
+                '6' {
+                    Write-Host 'ATENCAO: Script de terceiros, nao oficial da Microsoft.' -ForegroundColor Yellow
+                    Write-Host 'O comando baixa e executa codigo remoto, que pode modificar o Windows/Office.' -ForegroundColor Yellow
+                    Write-Host 'Comando: irm https://get.activated.win | iex'
+                    $confirmacao = (Read-Host 'Digite EXECUTAR para autorizar o comando externo').Trim()
+                    if ($confirmacao -ceq 'EXECUTAR') {
+                        $powershell = Join-Path $PSHOME 'powershell.exe'
+                        $comando = 'irm https://get.activated.win | iex'
+                        $codificado = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($comando))
+                        Start-Process -FilePath $powershell -ArgumentList @('-NoProfile','-NoExit','-EncodedCommand',$codificado) -ErrorAction Stop
+                        Write-Host 'Comando iniciado em outra janela do PowerShell.' -ForegroundColor Green
+                    } else {
+                        Write-Host 'Operacao cancelada.' -ForegroundColor Yellow
+                    }
+                }
                 default { Write-Host 'Opcao invalida.' -ForegroundColor Yellow }
             }
         } catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
@@ -1543,6 +1558,7 @@ function Menu-LicenciamentoBST {
         Write-Host '[3] Inserir chave valida do Windows (confirmacao)'
         Write-Host '[4] Consultar licenciamento do Office instalado'
         Write-Host '[5] Abrir get.activated.win no navegador (sem executar comandos)'
+        Write-Host '[6] Executar comando externo get.activated.win (confirmacao)'
         Write-Host '[0] Voltar'
         $op = (Read-Host 'Escolha').Trim()
         if ($op -eq '0') { return }
@@ -1626,6 +1642,73 @@ function Diagnostico-EspacoBST {
     Write-Host 'Tamanhos sao estimativas: arquivos inacessiveis e links nao entram na contagem.' -ForegroundColor Yellow
 }
 
+# BST v13 - Atualizacao supervisionada do proprio instalador.
+# Baixa, verifica hash e sintaxe, solicita confirmacao e abre uma nova sessao.
+# Nao sobrescreve a copia em uso nem altera o GitHub.
+function Atualizar-ProprioBST {
+    $urlDominio = 'https://bst.inf.br/install'
+    $urlGitHub = 'https://raw.githubusercontent.com/britos1213/bst-site/main/install'
+    $pasta = Join-Path $env:LOCALAPPDATA 'BST-Install\Atualizacoes'
+    New-Item -ItemType Directory -Path $pasta -Force | Out-Null
+    $identificador = [guid]::NewGuid().ToString('N')
+    $arquivoDominio = Join-Path $pasta ("BST-download-$identificador.ps1")
+    $arquivoGitHub = Join-Path $pasta ("BST-referencia-$identificador.ps1")
+    $arquivoFinal = $null
+    try {
+        Write-Host "`nBST INSTALL - ATUALIZACAO ONLINE" -ForegroundColor Cyan
+        Write-Host 'Consultando dominio BST e repositorio oficial...' -ForegroundColor Yellow
+        $semCache = $urlDominio + '?bst_update=' + $identificador
+        Invoke-WebRequest -Uri $semCache -OutFile $arquivoDominio -UseBasicParsing -TimeoutSec 45 -Headers @{'Cache-Control'='no-cache'} -ErrorAction Stop
+        Invoke-WebRequest -Uri $urlGitHub -OutFile $arquivoGitHub -UseBasicParsing -TimeoutSec 45 -ErrorAction Stop
+        $hashDominio = (Get-FileHash -LiteralPath $arquivoDominio -Algorithm SHA256).Hash
+        $hashGitHub = (Get-FileHash -LiteralPath $arquivoGitHub -Algorithm SHA256).Hash
+        Write-Host "Hash do dominio: $hashDominio"
+        Write-Host "Hash do GitHub: $hashGitHub"
+        if ($hashDominio -ne $hashGitHub) {
+            throw 'Dominio e GitHub entregam arquivos diferentes. Atualizacao cancelada.'
+        }
+        if ($PSCommandPath -and (Test-Path -LiteralPath $PSCommandPath)) {
+            $hashLocal = (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
+            if ($hashDominio -eq $hashLocal) {
+                Write-Host 'O arquivo local ja corresponde a versao publicada.' -ForegroundColor Green
+                return $false
+            }
+        } else {
+            Write-Host 'Execucao em memoria: nao e possivel comparar automaticamente o hash local.' -ForegroundColor Yellow
+        }
+        $bytes = [IO.File]::ReadAllBytes($arquivoDominio)
+        if ($bytes.Length -lt 1000) { throw 'Arquivo recebido pequeno demais.' }
+        if ($bytes.Length -ge 3 -and $bytes[0] -eq 239 -and $bytes[1] -eq 187 -and $bytes[2] -eq 191) {
+            throw 'Arquivo remoto com BOM UTF-8. Atualizacao cancelada.'
+        }
+        $tokens = $null
+        $erros = $null
+        [System.Management.Automation.Language.Parser]::ParseFile($arquivoDominio, [ref]$tokens, [ref]$erros) | Out-Null
+        if ($erros.Count -gt 0) { throw "Arquivo remoto com $($erros.Count) erro(s) de sintaxe." }
+        Write-Host 'Hash e sintaxe conferidos. A origem remota ainda deve ser confiavel.' -ForegroundColor Green
+        Write-Host 'A versao publicada sera aberta em outra janela. A sessao atual nao sera sobrescrita.'
+        $resposta = (Read-Host 'Digite ATUALIZAR para abrir a versao baixada').Trim()
+        if ($resposta -cne 'ATUALIZAR') {
+            Write-Host 'Atualizacao cancelada.' -ForegroundColor Yellow
+            return $false
+        }
+        $arquivoFinal = Join-Path $pasta ('BST-Install-' + $hashDominio.Substring(0,16) + '.ps1')
+        Copy-Item -LiteralPath $arquivoDominio -Destination $arquivoFinal -Force
+        $exe = Join-Path $PSHOME 'powershell.exe'
+        $argumentos = '-NoProfile -ExecutionPolicy Bypass -File "' + $arquivoFinal + '"'
+        $processo = Start-Process -FilePath $exe -ArgumentList $argumentos -PassThru -ErrorAction Stop
+        Write-Host "Nova sessao iniciada (PID $($processo.Id))." -ForegroundColor Green
+        return $true
+    }
+    catch {
+        Write-Host "Falha na atualizacao: $($_.Exception.Message)" -ForegroundColor Red
+        return $false
+    }
+    finally {
+        Remove-Item -LiteralPath $arquivoDominio,$arquivoGitHub -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Preparar-BST
 try { $programas = @(Ler-Catalogo) } catch { Write-Host $_ -ForegroundColor Red; Read-Host 'ENTER para sair'; exit 1 }
 while ($true) {
@@ -1639,6 +1722,7 @@ while ($true) {
     Write-Host '[D] Saude dos SSDs / HDs - painel grafico'
     Write-Host '[M] Ativacao e licenciamento'
     Write-Host '[E] Diagnostico de espaco na unidade Windows (somente leitura)'
+    Write-Host '[U] Atualizar/reiniciar BST Install pela internet'
     Write-Host '[R] Recarregar catalogo'
     Write-Host '[0] Sair'
     $opcao = (Read-Host 'Escolha (ex.: 1,2,3)').Trim()
@@ -1660,6 +1744,11 @@ while ($true) {
     if ($opcao -match '^[mM]$') { Menu-LicenciamentoBST; continue }
     if ($opcao -match '^[eE]$') {
         try { Diagnostico-EspacoBST } catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
+        Read-Host 'ENTER para voltar ao menu'
+        continue
+    }
+    if ($opcao -match '^[uU]$') {
+        if (Atualizar-ProprioBST) { break }
         Read-Host 'ENTER para voltar ao menu'
         continue
     }
