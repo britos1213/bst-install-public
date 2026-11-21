@@ -1,4 +1,4 @@
-﻿# BST Install - catalogo remoto, PowerShell 5.1+
+# BST Install - catalogo remoto, PowerShell 5.1+
 $ErrorActionPreference = 'Stop'
 $CatalogUrl = 'https://raw.githubusercontent.com/britos1213/bst-install-public/main/programas.json'
 $DownloadDir = Join-Path $env:TEMP 'BST-Install'
@@ -1206,6 +1206,7 @@ function Remover-AppsSolicitadosBST {
 }
 
 function Otimizacao-EnxutaBST {
+    while ($true) {
     Write-Host "`n========================================" -ForegroundColor Cyan
     Write-Host ' BST - WINDOWS ENXUTO (ASSISTIDO)' -ForegroundColor Cyan
     Write-Host '========================================' -ForegroundColor Cyan
@@ -1257,8 +1258,10 @@ function Otimizacao-EnxutaBST {
         '0' { return }
         default { Write-Host 'Opcao invalida.' -ForegroundColor Yellow }
     }
-}
 
+        if ($opcao -ne '0') { [void](Read-Host 'ENTER para continuar neste submenu') }
+    }
+}
 function Menu-LimpezaBST {
     while ($true) {
         Write-Host "`n========================================" -ForegroundColor Cyan
@@ -1273,6 +1276,7 @@ function Menu-LimpezaBST {
         Write-Host '[7] Limpeza avancada de arquivos temporarios (com confirmacao)'
         Write-Host '[8] Desinstalar UM aplicativo opcional (individual)'
         Write-Host '[9] Windows enxuto - otimizacao segura assistida'
+        Write-Host '[10] BST Limpeza Inteligente v13 (C: TEMP; outras unidades so analise)'
         Write-Host '[0] Voltar ao menu principal'
         $op = (Read-Host 'Escolha').Trim()
         if ($op -eq '0') { return }
@@ -1287,11 +1291,168 @@ function Menu-LimpezaBST {
                 '7' { Limpeza-AvancadaBST }
                 '8' { Desinstalar-IndividualBST }
                 '9' { Otimizacao-EnxutaBST }
+                '10' { Limpeza-InteligenteBST }
                 default { Write-Host 'Opcao invalida.' -ForegroundColor Yellow }
             }
         } catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
         Read-Host 'ENTER para continuar'
     }
+}
+
+# BST Install v13 - Limpeza Inteligente (laboratorio).
+# Exclusao limitada a arquivos antigos de TEMP, sem remover diretorios.
+function Obter-ArquivosBSTInteligente([string]$Pasta, [datetime]$Limite) {
+    $lista = New-Object 'System.Collections.Generic.List[object]'
+    if (-not (Test-Path -LiteralPath $Pasta -PathType Container)) { return @() }
+    $pilha = New-Object 'System.Collections.Generic.Stack[string]'
+    $pilha.Push([IO.Path]::GetFullPath($Pasta).TrimEnd('\'))
+    while ($pilha.Count -gt 0) {
+        $atual = $pilha.Pop()
+        foreach ($item in @(Get-ChildItem -LiteralPath $atual -Force -ErrorAction SilentlyContinue)) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+            if ($item.PSIsContainer) {
+                $pilha.Push($item.FullName)
+            } elseif ($item.LastWriteTime -lt $Limite) {
+                $lista.Add([pscustomobject]@{
+                    Caminho = $item.FullName
+                    Bytes = [long]$item.Length
+                    Modificado = $item.LastWriteTime
+                })
+            }
+        }
+    }
+    return @($lista.ToArray())
+}
+
+function Limpeza-InteligenteBST {
+    Write-Host "`nBST INSTALL V13 - LIMPEZA INTELIGENTE" -ForegroundColor Cyan
+    Write-Host 'Analise de unidades: somente leitura. Exclusao: apenas TEMP da unidade Windows.' -ForegroundColor Yellow
+    Write-Host 'Arquivos com menos de 7 dias, pastas, links e pontos de restauracao sao preservados.'
+
+    $unidadeWindows = [IO.Path]::GetPathRoot($env:WINDIR).TrimEnd('\')
+    $perfil = [IO.Path]::GetFullPath($env:USERPROFILE).TrimEnd('\')
+    $tempUsuario = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\')
+    $tempWindows = [IO.Path]::GetFullPath((Join-Path $env:WINDIR 'Temp')).TrimEnd('\')
+    if (-not $tempUsuario.StartsWith($perfil + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'TEMP do usuario fora do perfil. Operacao cancelada.'
+    }
+    if (-not $tempUsuario.StartsWith($unidadeWindows + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'TEMP do usuario fora da unidade Windows. Operacao cancelada.'
+    }
+    if (-not $tempWindows.StartsWith($unidadeWindows + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'TEMP do Windows fora da unidade Windows. Operacao cancelada.'
+    }
+    $pastas = @($tempUsuario, $tempWindows) | Select-Object -Unique
+    foreach ($pasta in $pastas) {
+        if (-not (Test-Path -LiteralPath $pasta -PathType Container)) { continue }
+        $obj = Get-Item -LiteralPath $pasta -Force
+        if ($obj.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Pasta temporaria e um link: $pasta. Operacao cancelada."
+        }
+    }
+
+    $volumesAntes = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop |
+        Select-Object DeviceID,Size,FreeSpace)
+    Write-Host "`nUnidades encontradas (nenhum arquivo sera removido de outras unidades):" -ForegroundColor Cyan
+    $volumesAntes | ForEach-Object {
+        [pscustomobject]@{
+            Unidade = $_.DeviceID
+            TotalGB = [math]::Round($_.Size / 1GB, 2)
+            LivreGB = [math]::Round($_.FreeSpace / 1GB, 2)
+            Acao = $(if ($_.DeviceID -ieq $unidadeWindows) { 'TEMP elegivel' } else { 'Somente analise' })
+        }
+    } | Format-Table -AutoSize
+
+    $limite = (Get-Date).AddDays(-7)
+    $inventario = @()
+    foreach ($pasta in $pastas) {
+        $inventario += @(Obter-ArquivosBSTInteligente -Pasta $pasta -Limite $limite)
+    }
+    $inventario = @($inventario | Sort-Object Caminho -Unique)
+    [long]$bytesPrevistos = 0
+    foreach ($a in $inventario) { $bytesPrevistos += $a.Bytes }
+    Write-Host ('Arquivos elegiveis: {0} | Estimativa: {1:N2} MB' -f $inventario.Count, ($bytesPrevistos / 1MB))
+
+    $relatorios = Obter-PastaRelatoriosBST
+    $marca = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+    $csvInventario = Join-Path $relatorios "BST-V13-Inventario-$marca.csv"
+    $csvResultado = Join-Path $relatorios "BST-V13-Resultado-$marca.csv"
+    $txtResumo = Join-Path $relatorios "BST-V13-Resumo-$marca.txt"
+    if ($inventario.Count -gt 0) {
+        $inventario | Export-Csv -LiteralPath $csvInventario -NoTypeInformation -Encoding UTF8
+    } else {
+        'Nenhum arquivo elegivel.' | Set-Content -LiteralPath $csvInventario -Encoding UTF8
+    }
+    Write-Host "Inventario (nao e backup): $csvInventario" -ForegroundColor Green
+    if ($inventario.Count -eq 0) { return }
+
+    $confirmacao = (Read-Host 'Para excluir SOMENTE os arquivos listados, digite LIMPAR V13 (Enter cancela)').Trim()
+    if ($confirmacao -cne 'LIMPAR V13') {
+        Write-Host 'Cancelado: nenhum arquivo removido.' -ForegroundColor Yellow
+        return
+    }
+
+    $resultados = @()
+    [long]$bytesExcluidos = 0
+    foreach ($a in $inventario) {
+        $estado = 'Ignorado'; $detalhe = ''
+        try {
+            $item = Get-Item -LiteralPath $a.Caminho -Force -ErrorAction Stop
+            if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                $item.LastWriteTime -ge $limite -or $item.Length -ne $a.Bytes) {
+                throw 'Arquivo alterado ou nao elegivel'
+            }
+            $caminho = [IO.Path]::GetFullPath($item.FullName)
+            $permitido = $false
+            foreach ($pasta in $pastas) {
+                if ($caminho.StartsWith($pasta + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                    $permitido = $true
+                    $relativo = $caminho.Substring($pasta.Length + 1)
+                    $segmentos = $relativo.Split('\')
+                    $dir = $pasta
+                    for ($i = 0; $i -lt $segmentos.Length - 1; $i++) {
+                        $dir = Join-Path $dir $segmentos[$i]
+                        $d = Get-Item -LiteralPath $dir -Force -ErrorAction Stop
+                        if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                            $permitido = $false; break
+                        }
+                    }
+                    break
+                }
+            }
+            if (-not $permitido) { throw 'Caminho nao autorizado ou contem link' }
+            Remove-Item -LiteralPath $caminho -Force -ErrorAction Stop
+            $estado = 'Excluido'
+            $bytesExcluidos += [long]$a.Bytes
+        } catch {
+            $estado = 'Nao excluido'
+            $detalhe = $_.Exception.Message
+        }
+        $resultados += [pscustomobject]@{ Caminho=$a.Caminho; Bytes=$a.Bytes; Resultado=$estado; Detalhe=$detalhe }
+    }
+    $resultados | Export-Csv -LiteralPath $csvResultado -NoTypeInformation -Encoding UTF8
+    $volumesDepois = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop)
+    $antes = @($volumesAntes | Where-Object DeviceID -EQ $unidadeWindows | Select-Object -First 1)
+    $depois = @($volumesDepois | Where-Object DeviceID -EQ $unidadeWindows | Select-Object -First 1)
+    $delta = if ($antes.Count -gt 0 -and $depois.Count -gt 0) {
+        [long]$depois[0].FreeSpace - [long]$antes[0].FreeSpace
+    } else { 0 }
+    $qtdExcluidos = @($resultados | Where-Object Resultado -EQ 'Excluido').Count
+    $qtdFalhas = @($resultados | Where-Object Resultado -NE 'Excluido').Count
+    $resumo = @(
+        'BST Install v13 - Limpeza Inteligente (laboratorio)'
+        "Unidade Windows: $unidadeWindows"
+        "Arquivos excluidos: $qtdExcluidos"
+        "Arquivos nao excluidos: $qtdFalhas"
+        ('Soma dos arquivos excluidos: {0:N2} MB' -f ($bytesExcluidos / 1MB))
+        ('Variacao observada de espaco livre na unidade: {0:N2} MB' -f ($delta / 1MB))
+        'A variacao de espaco livre pode incluir atividades simultaneas do Windows.'
+        "Inventario: $csvInventario"
+        "Resultados: $csvResultado"
+    )
+    $resumo | Set-Content -LiteralPath $txtResumo -Encoding UTF8
+    $resumo | ForEach-Object { Write-Host $_ }
+    Write-Host "Resumo: $txtResumo" -ForegroundColor Green
 }
 
 # BST Disk Health - diagnostico somente leitura, sem servidor HTTP.
@@ -1372,6 +1533,99 @@ for(const d of data.discos){
     Start-Process -FilePath $destino
 }
 
+
+# BST v13 - Licenciamento: consultas oficiais e abertura de paginas, sem ativacao automatica.
+function Menu-LicenciamentoBST {
+    while ($true) {
+        Write-Host "`nBST - ATIVACAO E LICENCIAMENTO" -ForegroundColor Cyan
+        Write-Host '[1] Consultar ativacao do Windows'
+        Write-Host '[2] Abrir configuracoes oficiais de ativacao'
+        Write-Host '[3] Inserir chave valida do Windows (confirmacao)'
+        Write-Host '[4] Consultar licenciamento do Office instalado'
+        Write-Host '[5] Abrir get.activated.win no navegador (sem executar comandos)'
+        Write-Host '[0] Voltar'
+        $op = (Read-Host 'Escolha').Trim()
+        if ($op -eq '0') { return }
+        try {
+            switch ($op) {
+                '1' {
+                    $slmgr = Join-Path $env:WINDIR 'System32\slmgr.vbs'
+                    if (!(Test-Path -LiteralPath $slmgr)) { throw 'slmgr.vbs nao encontrado.' }
+                    & cscript.exe //Nologo $slmgr /xpr
+                    & cscript.exe //Nologo $slmgr /dli
+                }
+                '2' { Start-Process 'ms-settings:activation' }
+                '3' {
+                    Write-Host 'Use somente uma chave adquirida legitimamente para esta edicao do Windows.' -ForegroundColor Yellow
+                    $confirmacao = Read-Host 'Digite INSTALAR para abrir a tela oficial de alteracao de chave'
+                    if ($confirmacao -ceq 'INSTALAR') { Start-Process 'ms-settings:activation' }
+                    else { Write-Host 'Operacao cancelada.' }
+                }
+                '4' {
+                    $bases = @(${env:ProgramFiles}, ${env:ProgramFiles(x86)}) | Where-Object { $_ -and (Test-Path -LiteralPath $_) }
+                    $candidatos = foreach ($base in $bases) {
+                        foreach ($sub in @('Microsoft Office\Office16\OSPP.VBS','Microsoft Office\Office15\OSPP.VBS','Microsoft Office\Office14\OSPP.VBS','Microsoft Office\root\Office16\OSPP.VBS')) {
+                            $arq = Join-Path $base $sub
+                            if (Test-Path -LiteralPath $arq) { $arq }
+                        }
+                    }
+                    $candidatos = @($candidatos | Select-Object -Unique)
+                    if ($candidatos.Count -eq 0) { Write-Host 'OSPP.VBS nao localizado. Microsoft 365 e algumas versoes do Office podem usar outro metodo de licenciamento.' -ForegroundColor Yellow }
+                    else {
+                        foreach ($arq in $candidatos) {
+                            Write-Host "`nVerificando: $arq" -ForegroundColor Cyan
+                            & cscript.exe //Nologo $arq /dstatus
+                        }
+                    }
+                }
+                '5' {
+                    Write-Host 'Site de terceiros, nao oficial da Microsoft. Nenhum comando sera executado.' -ForegroundColor Yellow
+                    if ((Read-Host 'Digite ABRIR para acessar no navegador') -ceq 'ABRIR') {
+                        Start-Process 'https://get.activated.win'
+                    }
+                }
+                default { Write-Host 'Opcao invalida.' -ForegroundColor Yellow }
+            }
+        } catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
+        Read-Host 'ENTER para continuar'
+    }
+}
+
+# BST v13 - Analise de armazenamento, somente leitura.
+function Diagnostico-EspacoBST {
+    Write-Host "`nBST - DIAGNOSTICO DE ESPACO (SOMENTE LEITURA)" -ForegroundColor Cyan
+    $unidade = $env:SystemDrive
+    if (!$unidade) { throw 'Unidade do Windows nao identificada.' }
+    $raiz = $unidade + '\'
+    $pastas = @(Get-ChildItem -LiteralPath $raiz -Directory -Force -ErrorAction SilentlyContinue)
+    Write-Host 'A analise pode demorar em discos com muitos arquivos.' -ForegroundColor Yellow
+    Write-Host 'Nao exclui arquivos, nao altera permissoes e nao segue links de diretorio.'
+    $resultado = foreach ($pasta in $pastas) {
+        $bytes = [long]0
+        $quantidade = [long]0
+        $pendentes = New-Object 'System.Collections.Generic.Stack[string]'
+        $pendentes.Push($pasta.FullName)
+        while ($pendentes.Count -gt 0) {
+            $atual = $pendentes.Pop()
+            foreach ($item in @(Get-ChildItem -LiteralPath $atual -Force -ErrorAction SilentlyContinue)) {
+                if ($item.PSIsContainer) {
+                    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) { $pendentes.Push($item.FullName) }
+                } else {
+                    $bytes += [long]$item.Length
+                    $quantidade++
+                }
+            }
+        }
+        [pscustomobject]@{ Pasta=$pasta.FullName; GB=[math]::Round($bytes/1GB,2); Arquivos=$quantidade }
+    }
+    $resultado = @($resultado | Sort-Object GB -Descending)
+    $resultado | Select-Object -First 20 | Format-Table -AutoSize
+    $relatorio = Join-Path (Obter-PastaRelatoriosBST) ('BST-Espaco-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.csv')
+    $resultado | Export-Csv -LiteralPath $relatorio -NoTypeInformation -Encoding UTF8
+    Write-Host "Relatorio: $relatorio" -ForegroundColor Green
+    Write-Host 'Tamanhos sao estimativas: arquivos inacessiveis e links nao entram na contagem.' -ForegroundColor Yellow
+}
+
 Preparar-BST
 try { $programas = @(Ler-Catalogo) } catch { Write-Host $_ -ForegroundColor Red; Read-Host 'ENTER para sair'; exit 1 }
 while ($true) {
@@ -1383,6 +1637,8 @@ while ($true) {
     Write-Host '[A] Verificar/atualizar programas instalados'
     Write-Host '[L] Limpeza e otimizacao do Windows'
     Write-Host '[D] Saude dos SSDs / HDs - painel grafico'
+    Write-Host '[M] Ativacao e licenciamento'
+    Write-Host '[E] Diagnostico de espaco na unidade Windows (somente leitura)'
     Write-Host '[R] Recarregar catalogo'
     Write-Host '[0] Sair'
     $opcao = (Read-Host 'Escolha (ex.: 1,2,3)').Trim()
@@ -1398,6 +1654,12 @@ while ($true) {
     }
     if ($opcao -match '^[dD]$') {
         try { Abrir-DiskHealthBST } catch { Write-Host "Falha no diagnostico: $($_.Exception.Message)" -ForegroundColor Red }
+        Read-Host 'ENTER para voltar ao menu'
+        continue
+    }
+    if ($opcao -match '^[mM]$') { Menu-LicenciamentoBST; continue }
+    if ($opcao -match '^[eE]$') {
+        try { Diagnostico-EspacoBST } catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
         Read-Host 'ENTER para voltar ao menu'
         continue
     }
