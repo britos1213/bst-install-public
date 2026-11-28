@@ -1,4 +1,4 @@
-# BST Install - catalogo remoto, PowerShell 5.1+
+﻿# BST Install - catalogo remoto, PowerShell 5.1+
 $ErrorActionPreference = 'Stop'
 $CatalogUrl = 'https://raw.githubusercontent.com/britos1213/bst-install-public/main/programas.json'
 $DownloadDir = Join-Path $env:TEMP 'BST-Install'
@@ -328,8 +328,8 @@ function Limpeza-WindowsBST {
     Write-Host "`nConfirme cada remocao individualmente." -ForegroundColor Yellow
     $resultados = @()
     foreach ($item in $selecionados) {
-        $confirmar = (Read-Host "Remover $($item.Nome) [$($item.Pacote)] do usuario atual? Digite REMOVER").Trim()
-        if ($confirmar -cne 'REMOVER') {
+        $confirmar = (Read-Host "Remover $($item.Nome) [$($item.Pacote)] do usuario atual? (S/N)").Trim()
+        if ($confirmar -ine 'S') {
             $resultados += [pscustomobject]@{Data=(Get-Date); Nome=$item.Nome; Pacote=$item.Pacote; Resultado='Ignorado'; Detalhe='Sem confirmacao'}
             continue
         }
@@ -429,8 +429,8 @@ function Limpar-TemporariosBST {
     } else { 'Nenhum arquivo elegivel.' | Set-Content -LiteralPath $destino -Encoding UTF8 }
     Write-Host "Inventario: $destino" -ForegroundColor Green
     if ($arquivos.Count -eq 0) { return }
-    $confirma = (Read-Host 'Para excluir esses arquivos temporarios, digite LIMPAR (ou Enter para cancelar)').Trim()
-    if ($confirma -cne 'LIMPAR') { Write-Host 'Limpeza cancelada.'; return }
+    $confirma = (Read-Host 'Para excluir esses arquivos temporarios, (S/N)').Trim()
+    if ($confirma -ine 'S') { Write-Host 'Limpeza cancelada.'; return }
     $resultados = @()
     foreach ($arquivo in $arquivos) {
         try {
@@ -604,8 +604,45 @@ function Remover-OpcionaisEmLoteBST {
     Write-Host "`nApenas o usuario atual sera afetado. Apps podem voltar apos atualizacoes." -ForegroundColor Yellow
     Write-Host 'Store, OneDrive, Defender, Edge, drivers e dependencias ficam intactos.' -ForegroundColor Yellow
     Write-Host 'Feche os aplicativos listados antes de continuar.' -ForegroundColor Yellow
-    $confirmacao = (Read-Host 'Para remover TODOS os listados digite REMOVER LOTE (ou 0 para cancelar)').Trim()
-    if ($confirmacao -cne 'REMOVER LOTE') {
+    Write-Host "`nSelecione os aplicativos que deseja remover:" -ForegroundColor Cyan
+    Write-Host 'Exemplos: 1 | 1,2 | TODOS | 0 para cancelar'
+
+    $selecao = (Read-Host 'Escolha').Trim()
+
+    if ($selecao -eq '0' -or [string]::IsNullOrWhiteSpace($selecao)) {
+        $confirmacao = ''
+    }
+    elseif ($selecao -eq 'TODOS') {
+        $confirmacao = Read-Host 'Deseja remover os aplicativos selecionados? (S/N)'
+    }
+    else {
+        $numeros = @($selecao -split ',' | ForEach-Object { $_.Trim() })
+
+        $validos = @($numeros | Where-Object {
+            $_ -match '^\d+$' -and
+            [int]$_ -ge 1 -and
+            [int]$_ -le $encontrados.Count
+        })
+
+        if ($validos.Count -ne $numeros.Count) {
+            Write-Host 'Selecao invalida.' -ForegroundColor Red
+            $confirmacao = ''
+        }
+        else {
+            $encontrados = @(
+                foreach ($numero in ($validos | Select-Object -Unique)) {
+                    $encontrados[[int]$numero - 1]
+                }
+            )
+
+            Write-Host "`nAplicativos selecionados:" -ForegroundColor Yellow
+            $encontrados | Select-Object Nome,Id,Versao | Format-Table -AutoSize | Out-Host
+
+            $confirmacao = Read-Host 'Deseja remover os aplicativos selecionados? (S/N)'
+        }
+    }
+
+    if ($confirmacao -ine 'S') {
         Write-Host 'Operacao cancelada. Nenhum aplicativo removido.' -ForegroundColor Yellow
         [pscustomobject]@{Data=(Get-Date).ToString('s');Nome='Lote';Pacote='';Resultado='Cancelado';Detalhe='Usuario nao confirmou'} |
             Export-Csv -Path $resultado -NoTypeInformation -Encoding UTF8
@@ -673,8 +710,8 @@ function Limpar-CategoriaBST($nome, $pasta, $tipo, [bool]$somenteAnalise=$false)
     $inventario = Join-Path (Obter-PastaRelatoriosBST) ('BST-Limpeza-Inventario-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.csv')
     $arquivos | Select-Object FullName,Length,LastWriteTime | Export-Csv -LiteralPath $inventario -NoTypeInformation -Encoding UTF8
     Write-Host "Inventario (nao e backup): $inventario"
-    $confirmar = (Read-Host 'Digite LIMPAR para excluir somente esses arquivos (0 cancela)').Trim()
-    if ($confirmar -cne 'LIMPAR') { Write-Host 'Cancelado.'; return }
+    $confirmar = (Read-Host 'Deseja excluir os arquivos temporarios selecionados? (S/N)').Trim()
+    if ($confirmar -ine 'S') { Write-Host 'Cancelado.'; return }
     $resultados = @()
     $base = [IO.Path]::GetFullPath($pasta).TrimEnd('\') + '\'
     foreach ($item in $arquivos) {
@@ -735,7 +772,7 @@ function Limpeza-AvancadaBST {
             }
             '7' {
                 Write-Host 'Esvaziar a Lixeira pode apagar arquivos recuperaveis. Nao ha backup.' -ForegroundColor Yellow
-                if ((Read-Host 'Digite ESVAZIAR LIXEIRA para confirmar').Trim() -ceq 'ESVAZIAR LIXEIRA') {
+                if ((Read-Host 'Deseja esvaziar a Lixeira? (S/N)').Trim() -ieq 'S') {
                     try { Clear-RecycleBin -Force -ErrorAction Stop; Write-Host 'Lixeira esvaziada.' -ForegroundColor Green }
                     catch { Write-Host "Nao foi possivel esvaziar: $($_.Exception.Message)" -ForegroundColor Yellow }
                 } else { Write-Host 'Cancelado.' }
@@ -808,8 +845,8 @@ function Desinstalar-IndividualBST {
         Write-Host 'ATENCAO: o aplicativo Camera sera removido; a webcam e seu driver permanecem, mas fotos/videos pelo app Camera deixarao de funcionar ate reinstalar.' -ForegroundColor Yellow
     }
     Write-Host 'Somente o usuario atual sera afetado. O inventario NAO e backup.' -ForegroundColor Yellow
-    $confirma = (Read-Host 'Digite REMOVER para confirmar a desinstalacao').Trim()
-    if ($confirma -cne 'REMOVER') { Write-Host 'Cancelado.'; return }
+    $confirma = (Read-Host '(S/N) para confirmar a desinstalacao').Trim()
+    if ($confirma -ine 'S') { Write-Host 'Cancelado.'; return }
     $status='Falha'; $detalhe=''
     try {
         $atual = @(Get-AppxPackage -Name $app.Name -ErrorAction Stop | Where-Object { $_.PackageFullName -eq $app.PackageFullName })
@@ -880,8 +917,8 @@ function Windows-BasicoBST {
     $remover | Select-Object Name,Version | Format-Table -AutoSize | Out-Host
     Write-Host 'Todos os demais serao preservados. Email/Calendario podem compartilhar um unico pacote.' -ForegroundColor Yellow
     Write-Host 'Aviso: apps Xbox podem ser necessarios para jogos; Telefone, Gravador, Musica e Videos podem ser usados pelo cliente.' -ForegroundColor Yellow
-    $confirmacao = (Read-Host 'Para confirmar digite WINDOWS BASICO REMOVER').Trim()
-    if ($confirmacao -cne 'WINDOWS BASICO REMOVER') { Write-Host 'Cancelado. Nada removido.'; return }
+    $confirmacao = (Read-Host 'Deseja remover os aplicativos selecionados? (S/N)').Trim()
+    if ($confirmacao -ine 'S') { Write-Host 'Cancelado. Nada removido.'; return }
     $resultado = @()
     foreach ($app in $remover) {
         $status='Falha'; $detalhe=''
@@ -1023,7 +1060,7 @@ function Limpar-AtalhosResiduaisBST {
     $selecionados = @($indices | Sort-Object -Unique | ForEach-Object { $candidatos[$_-1] })
     $selecionados | Format-Table Nome,Caminho -AutoSize | Out-Host
     Write-Host 'Os atalhos serao MOVIDOS para backup, nao apagados. Apps nao serao desinstalados.' -ForegroundColor Yellow
-    if ((Read-Host 'Digite MOVER ATALHOS para confirmar') -cne 'MOVER ATALHOS') { Write-Host 'Cancelado.'; return }
+    if ((Read-Host 'Deseja mover os atalhos selecionados para backup? (S/N)') -ine 'S') { Write-Host 'Cancelado.'; return }
     $backup = Join-Path $pastaRel "BST-Atalhos-Backup-$selo"
     New-Item -ItemType Directory -Path $backup -Force | Out-Null
     $resultado = @()
@@ -1178,7 +1215,7 @@ function Remover-AppsSolicitadosBST {
     }
     if ($modo -eq '1' -and -not $alvosUsuario.Count) { Write-Host 'Nao ha pacotes para remover do usuario atual.'; return }
     Write-Host 'ATENCAO: remover provisionamento nao desinstala aplicativos de outros usuarios nem desafixa blocos.' -ForegroundColor Yellow
-    if ((Read-Host 'Digite CONFIRMAR REMOCAO para executar') -cne 'CONFIRMAR REMOCAO') { Write-Host 'Cancelado.'; return }
+    if ((Read-Host 'Deseja executar a remocao selecionada? (S/N)') -ine 'S') { Write-Host 'Cancelado.'; return }
     $resultado = @()
     if ($modo -in @('1','3')) {
         foreach ($app in $alvosUsuario) {
@@ -1259,7 +1296,7 @@ function Otimizacao-EnxutaBST {
         default { Write-Host 'Opcao invalida.' -ForegroundColor Yellow }
     }
 
-        if ($opcao -ne '0') { [void](Read-Host 'ENTER para continuar neste submenu') }
+
     }
 }
 function Menu-LimpezaBST {
@@ -1287,30 +1324,19 @@ function Menu-LimpezaBST {
                 '3' { Analisar-InicializacaoBST }
                 '4' { Analisar-ArmazenamentoBST }
                 '5' { Varredura-ProgramasBST }
-                '6' { Remover-OpcionaisEmLoteBST }
+                '6' {
+                    Remover-OpcionaisEmLoteBST
+                    Write-Host "`nTarefa finalizada. Pressione ENTER para continuar no menu de limpeza." -ForegroundColor Green
+                    [void](Read-Host 'ENTER para continuar')
+                }
                 '7' { Limpeza-AvancadaBST }
                 '8' { Desinstalar-IndividualBST }
                 '9' { Otimizacao-EnxutaBST }
                 '10' { Limpeza-InteligenteBST }
-                '6' {
-                    Write-Host 'ATENCAO: Script de terceiros, nao oficial da Microsoft.' -ForegroundColor Yellow
-                    Write-Host 'O comando baixa e executa codigo remoto, que pode modificar o Windows/Office.' -ForegroundColor Yellow
-                    Write-Host 'Comando: irm https://get.activated.win | iex'
-                    $confirmacao = (Read-Host 'Digite EXECUTAR para autorizar o comando externo').Trim()
-                    if ($confirmacao -ceq 'EXECUTAR') {
-                        $powershell = Join-Path $PSHOME 'powershell.exe'
-                        $comando = 'irm https://get.activated.win | iex'
-                        $codificado = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($comando))
-                        Start-Process -FilePath $powershell -ArgumentList @('-NoProfile','-NoExit','-EncodedCommand',$codificado) -ErrorAction Stop
-                        Write-Host 'Comando iniciado em outra janela do PowerShell.' -ForegroundColor Green
-                    } else {
-                        Write-Host 'Operacao cancelada.' -ForegroundColor Yellow
-                    }
-                }
                 default { Write-Host 'Opcao invalida.' -ForegroundColor Yellow }
             }
         } catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
-        Read-Host 'ENTER para continuar'
+
     }
 }
 
@@ -1401,8 +1427,8 @@ function Limpeza-InteligenteBST {
     Write-Host "Inventario (nao e backup): $csvInventario" -ForegroundColor Green
     if ($inventario.Count -eq 0) { return }
 
-    $confirmacao = (Read-Host 'Para excluir SOMENTE os arquivos listados, digite LIMPAR V13 (Enter cancela)').Trim()
-    if ($confirmacao -cne 'LIMPAR V13') {
+    $confirmacao = (Read-Host 'Para excluir SOMENTE os arquivos listados, confirme com S ou N').Trim()
+    if ($confirmacao -ine 'S') {
         Write-Host 'Cancelado: nenhum arquivo removido.' -ForegroundColor Yellow
         return
     }
@@ -1476,75 +1502,483 @@ function Abrir-DiskHealthBST {
     New-Item -ItemType Directory -Force -Path $pasta | Out-Null
     $agora = Get-Date -Format 'dd/MM/yyyy HH:mm:ss'
     $discos = @()
-    $fisicos = @(Get-CimInstance -ClassName Win32_DiskDrive -ErrorAction Stop)
+
+    $fisicos = @(Get-CimInstance Win32_DiskDrive -ErrorAction Stop)
     $storage = @(Get-PhysicalDisk -ErrorAction SilentlyContinue)
+    $windowsDisks = @(Get-Disk -ErrorAction SilentlyContinue)
+
+    function Valor-BST($Objeto, $Propriedade) {
+        if ($null -eq $Objeto) { return $null }
+
+        $p = $Objeto.PSObject.Properties[$Propriedade]
+
+        if ($null -eq $p -or $null -eq $p.Value) {
+            return $null
+        }
+
+        return $p.Value
+    }
+
     foreach ($d in $fisicos) {
-        $sd = @($storage | Where-Object { $_.SerialNumber -and $d.SerialNumber -and $_.SerialNumber.Trim() -eq $d.SerialNumber.Trim() } | Select-Object -First 1)
+
+        $sd = $null
         $reliability = $null
-        if ($sd.Count -gt 0) {
-            try { $reliability = $sd[0] | Get-StorageReliabilityCounter -ErrorAction Stop } catch {}
+        $wd = $null
+        $fonte = 'Indisponivel'
+
+        $serial = ([string]$d.SerialNumber).Trim()
+
+        if ($serial) {
+            $matches = @($storage | Where-Object {
+                $_.SerialNumber -and
+                ([string]$_.SerialNumber).Trim() -eq $serial
+            })
+
+            if ($matches.Count -eq 1) {
+                $sd = $matches[0]
+                $fonte = 'Numero de serie'
+            }
         }
-        $temperatura = $null; $desgaste = $null; $horas = $null; $lidos = $null; $gravados = $null
-        if ($null -ne $reliability) {
-            if ($null -ne $reliability.Temperature -and $reliability.Temperature -gt 0) { $temperatura = [int]$reliability.Temperature }
-            if ($null -ne $reliability.Wear -and $reliability.Wear -ge 0 -and $reliability.Wear -le 100) { $desgaste = [int]$reliability.Wear }
-            if ($null -ne $reliability.PowerOnHours -and $reliability.PowerOnHours -gt 0) { $horas = [long]$reliability.PowerOnHours }
-            if ($null -ne $reliability.ReadErrorsTotal) { $lidos = [long]$reliability.ReadErrorsTotal }
-            if ($null -ne $reliability.WriteErrorsTotal) { $gravados = [long]$reliability.WriteErrorsTotal }
+
+        $wd = $windowsDisks |
+            Where-Object { $_.Number -eq $d.Index } |
+            Select-Object -First 1
+
+        if ($null -ne $sd) {
+            try {
+                $reliability = $sd |
+                    Get-StorageReliabilityCounter -ErrorAction Stop
+            }
+            catch {
+                $reliability = $null
+            }
         }
-        $saude = if ($sd.Count -gt 0) { [string]$sd[0].HealthStatus } else { [string]$d.Status }
-        $tipo = if ($sd.Count -gt 0) { [string]$sd[0].MediaType } else { [string]$d.MediaType }
+
+        $tipo = if ($sd) {
+            [string]$sd.MediaType
+        } else {
+            'Indeterminado'
+        }
+
+        $barramento = if ($sd) {
+            [string]$sd.BusType
+        } elseif ($wd) {
+            [string]$wd.BusType
+        } else {
+            'Indeterminado'
+        }
+
+        $saude = if ($sd) {
+            [string]$sd.HealthStatus
+        } elseif ($wd) {
+            [string]$wd.HealthStatus
+        } else {
+            $null
+        }
+
+        $temperatura = Valor-BST $reliability 'Temperature'
+        $temperaturaMax = Valor-BST $reliability 'TemperatureMax'
+        $desgaste = Valor-BST $reliability 'Wear'
+        $horas = Valor-BST $reliability 'PowerOnHours'
+
+        if ($null -ne $temperatura -and $temperatura -le 0) {
+            $temperatura = $null
+        }
+
+        if ($null -ne $temperaturaMax -and $temperaturaMax -le 0) {
+            $temperaturaMax = $null
+        }
+
+        if ($tipo -ne 'SSD' -or
+            $null -eq $desgaste -or
+            $desgaste -lt 0 -or
+            $desgaste -gt 100) {
+            $desgaste = $null
+        }
+
+        $vidaRestante = if ($null -ne $desgaste) {
+            100 - [int]$desgaste
+        } else {
+            $null
+        }
+
         $discos += [pscustomobject]@{
-            modelo = [string]$d.Model; dispositivo = [string]$d.DeviceID
-            serial = [string]$d.SerialNumber; tipo = $tipo
-            capacidadeGB = [math]::Round([double]$d.Size / 1GB, 1)
-            estado = $saude; temperatura = $temperatura; desgaste = $desgaste
-            vidaRestante = if ($null -ne $desgaste) { 100 - $desgaste } else { $null }
-            horas = $horas; errosLeitura = $lidos; errosGravacao = $gravados
+
+            numero = $d.Index
+            modelo = [string]$d.Model
+            dispositivo = [string]$d.DeviceID
+            serial = $serial
+            firmware = [string]$d.FirmwareRevision
+
+            fabricante = Valor-BST $sd 'Manufacturer'
+            identificador = Valor-BST $sd 'UniqueId'
+
+            tipo = $tipo
+            barramento = $barramento
+            interfaceWMI = [string]$d.InterfaceType
+            fonteAssociacao = $fonte
+
+            capacidadeBytes = [long]$d.Size
+            capacidadeGB = [math]::Round(
+                [double]$d.Size / 1000000000, 2
+            )
+            capacidadeGiB = [math]::Round(
+                [double]$d.Size / 1GB, 2
+            )
+            capacidadeTB = [math]::Round(
+                [double]$d.Size / 1000000000000, 3
+            )
+
+            estado = $saude
+            estadoWMI = [string]$d.Status
+
+            operacional = if ($sd) {
+                $sd.OperationalStatus -join ', '
+            } else {
+                $null
+            }
+
+            particionamento = if ($wd) {
+                [string]$wd.PartitionStyle
+            } else {
+                $null
+            }
+
+            discoBoot = Valor-BST $wd 'IsBoot'
+            discoSistema = Valor-BST $wd 'IsSystem'
+
+            temperatura = $temperatura
+            temperaturaMax = $temperaturaMax
+            desgaste = $desgaste
+            vidaRestante = $vidaRestante
+
+            horas = $horas
+
+            dias = if ($null -ne $horas) {
+                [math]::Round($horas / 24, 2)
+            } else {
+                $null
+            }
+
+            anos = if ($null -ne $horas) {
+                [math]::Round($horas / 8760, 2)
+            } else {
+                $null
+            }
+
+            errosLeitura = Valor-BST $reliability 'ReadErrorsTotal'
+            errosLeituraCorrigidos = Valor-BST $reliability 'ReadErrorsCorrected'
+            errosLeituraNaoCorrigidos = Valor-BST $reliability 'ReadErrorsUncorrected'
+
+            errosGravacao = Valor-BST $reliability 'WriteErrorsTotal'
+            errosGravacaoCorrigidos = Valor-BST $reliability 'WriteErrorsCorrected'
+            errosGravacaoNaoCorrigidos = Valor-BST $reliability 'WriteErrorsUncorrected'
+
+            latenciaLeituraMax = Valor-BST $reliability 'ReadLatencyMax'
+            latenciaGravacaoMax = Valor-BST $reliability 'WriteLatencyMax'
+            latenciaFlushMax = Valor-BST $reliability 'FlushLatencyMax'
+
+            ciclosPartidaParada = Valor-BST $reliability 'StartStopCycleCount'
+            ciclosPartidaParadaMax = Valor-BST $reliability 'StartStopCycleCountMax'
+
+            ciclosCargaDescarga = Valor-BST $reliability 'LoadUnloadCycleCount'
+            ciclosCargaDescargaMax = Valor-BST $reliability 'LoadUnloadCycleCountMax'
+
+            dataFabricacao = Valor-BST $reliability 'ManufactureDate'
+            contadoresDisponiveis = ($null -ne $reliability)
         }
     }
-    $dados = [pscustomobject]@{ geradoEm = $agora; computador = $env:COMPUTERNAME; discos = @($discos) }
-    $json = ConvertTo-Json -InputObject $dados -Depth 6 -Compress
-    # Impede que caracteres de dados locais sejam interpretados como HTML/JS.
-    $json = $json.Replace('&','\u0026').Replace('<','\u003c').Replace('>','\u003e').Replace("'",'\u0027')
-    $html = @'
-<!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BST Disk Health</title><style>
-:root{font-family:Segoe UI,Arial,sans-serif;color:#e9edf5;background:#10151e}*{box-sizing:border-box}
-body{margin:0;padding:28px}main{max-width:1120px;margin:auto}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-h1{margin:0;font-size:29px}small,.muted{color:#aab4c3}.brand{color:#ff5757}button{background:#c5222d;border:0;color:white;border-radius:9px;padding:11px 16px;cursor:pointer;font-weight:600}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;margin-top:20px}.card{background:#1a2230;border:1px solid #303b4d;border-radius:14px;padding:20px}
-h2{font-size:17px;overflow-wrap:anywhere;margin:0 0 10px}.state{font-size:13px;padding:5px 9px;border-radius:7px;background:#354153;display:inline-block}.metric{font-size:29px;font-weight:700;margin:8px 0}
-.bar{height:12px;border-radius:8px;background:#364354;overflow:hidden}.fill{height:100%;background:#2cb77a}.warn{background:#edaa36}.bad{background:#e45858}
-.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:18px}.meta div{background:#131a25;border-radius:8px;padding:10px}.meta strong{display:block;margin-top:4px}
-.note{color:#aab4c3;font-size:13px;margin-top:20px;line-height:1.5}footer{margin-top:25px;color:#7e8b9d;font-size:12px}
-</style></head><body><main><header><div><h1><span class="brand">BST</span> Disk Health</h1><small id="subtitle"></small></div><button onclick="location.reload()">Reabrir relatório</button></header>
-<div id="grid" class="grid"></div><p class="note">Diagnóstico somente leitura. Valores ausentes são exibidos como N/D. A porcentagem de vida restante é mostrada somente quando o Windows fornece o indicador de desgaste. Para atualizar as medições, execute novamente a opção [D] no BST Install. A ferramenta não substitui backup nem diagnóstico SMART especializado.</p><footer>BRITOS SOLUÇÕES TECNOLÓGICAS — BST Install v12</footer></main>
-<script id="bst-data" type="application/json">__BST_DATA__</script><script>
-const data=JSON.parse(document.getElementById('bst-data').textContent);
-const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=String(text);return n};
-const fmt=v=>v===null||v===undefined||v===''?'N/D':String(v);
-const sub=document.getElementById('subtitle');sub.textContent=data.computador+' • Diagnóstico gerado em '+data.geradoEm;
-const grid=document.getElementById('grid');
-if(!data.discos.length)grid.append(el('p','muted','Nenhum disco identificado pelo Windows.'));
-for(const d of data.discos){
- const card=el('section','card');card.append(el('h2','',d.modelo||'Disco sem identificação'));
- card.append(el('span','state','Estado Windows: '+fmt(d.estado)));
- const title=el('div','muted','Vida útil restante (quando informada pelo SSD)');title.style.marginTop='16px';card.append(title);
- const metric=el('div','metric',d.vidaRestante===null?'N/D':d.vidaRestante+'%');card.append(metric);
- const bar=el('div','bar');const fill=el('div','fill');fill.style.width=(d.vidaRestante===null?0:Math.max(0,Math.min(100,d.vidaRestante)))+'%';if(d.vidaRestante!==null&&d.vidaRestante<30)fill.className='fill bad';else if(d.vidaRestante!==null&&d.vidaRestante<70)fill.className='fill warn';bar.append(fill);card.append(bar);
- const meta=el('div','meta');for(const [k,v] of [['Tipo',d.tipo],['Capacidade',d.capacidadeGB+' GB'],['Temperatura',d.temperatura===null?'N/D':d.temperatura+' °C'],['Horas ligado',d.horas===null?'N/D':d.horas+' h'],['Desgaste SMART',d.desgaste===null?'N/D':d.desgaste+'%'],['Erros leitura / gravação',fmt(d.errosLeitura)+' / '+fmt(d.errosGravacao)]]){const box=el('div');box.append(el('span','muted',k));box.append(el('strong','',v));meta.append(box)}card.append(meta);grid.append(card);
-}
-</script></body></html>
-'@
-    $html = $html.Replace('__BST_DATA__', $json)
-    $destino = Join-Path $pasta 'BST-DiskHealth.html'
-    [System.IO.File]::WriteAllText($destino, $html, (New-Object System.Text.UTF8Encoding($false)))
-    $jsonPath = Join-Path $pasta 'BST-DiskHealth.json'
-    [System.IO.File]::WriteAllText($jsonPath, (ConvertTo-Json -InputObject $dados -Depth 6), (New-Object System.Text.UTF8Encoding($false)))
-    Write-Host "Relatorio HTML: $destino" -ForegroundColor Green
-    Write-Host "Dados JSON: $jsonPath" -ForegroundColor Green
+
+    # BST SMART ENGINE
+
+    $smartExe = $null
+
+    $candidatos = @(
+        "$env:ProgramFiles\smartmontools\bin\smartctl.exe"
+        "${env:ProgramFiles(x86)}\smartmontools\bin\smartctl.exe"
+    )
+
+    foreach ($candidato in $candidatos) {
+        if (Test-Path -LiteralPath $candidato -PathType Leaf) {
+            $smartExe = $candidato
+            break
+        }
+    }
+
+    if (-not $smartExe) {
+        $cmd = Get-Command smartctl.exe -ErrorAction SilentlyContinue
+
+        if ($cmd) {
+            $smartExe = $cmd.Source
+        }
+    }
+
+    function Definir-BSTSmart($obj, $nome, $valor) {
+        if ($null -ne $valor) {
+            $obj | Add-Member -NotePropertyName $nome `
+                -NotePropertyValue $valor -Force
+        }
+    }
+
+    function Obter-BSTAtributo($smart, $id, $nome) {
+
+        $atributo = $smart.ata_smart_attributes.table |
+            Where-Object {
+                $_.id -eq $id -and $_.name -eq $nome
+            } |
+            Select-Object -First 1
+
+        if ($atributo) {
+            return $atributo.raw.value
+        }
+
+        return $null
+    }
+
+    foreach ($disco in $discos) {
+
+        $disco | Add-Member -NotePropertyName fonteSMART `
+            -NotePropertyValue 'Windows' -Force
+
+        if (-not $smartExe) {
+            continue
+        }
+
+        $endereco = "/dev/pd$($disco.numero)"
+
+        Write-Host "Consultando SMART: $endereco" `
+            -ForegroundColor Cyan
+
+        $smart = $null
+        $saida = $null
+        $preferenciaAnterior = $ErrorActionPreference
+
+        try {
+            $ErrorActionPreference = 'Continue'
+
+            $saida = & $smartExe -x -j $endereco 2>$null
+
+            $codigoRetorno = $LASTEXITCODE
+
+            $smart = ($saida -join "`n") |
+                ConvertFrom-Json -ErrorAction Stop
+        }
+        catch {
+            Write-Host "SMART indisponivel: $endereco" `
+                -ForegroundColor Yellow
+
+            continue
+        }
+        finally {
+            $ErrorActionPreference = $preferenciaAnterior
+        }
+
+        if (-not $smart.model_name -or
+            -not $smart.serial_number) {
+            continue
+        }
+
+        if (($codigoRetorno -band 3) -ne 0) {
+            continue
+        }
+
+        # Confirma capacidade e identidade fisica.
+
+        $capacidadeSmart = $smart.user_capacity.bytes
+
+        if ($null -eq $capacidadeSmart -or
+            $disco.capacidadeBytes -le 0) {
+            continue
+        }
+
+        $diferenca = [math]::Abs(
+            [double]$capacidadeSmart -
+            [double]$disco.capacidadeBytes
+        )
+
+        if ($diferenca -gt ($disco.capacidadeBytes * 0.01)) {
+            Write-Host "Divergencia de capacidade. SMART ignorado." `
+                -ForegroundColor Yellow
+            continue
+        }
+
+        $disco.fonteSMART = 'Smartmontools + Windows'
+
+        Definir-BSTSmart $disco 'modeloWindows' $disco.modelo
+        Definir-BSTSmart $disco 'serialWindows' $disco.serial
+
+        Definir-BSTSmart $disco 'modelo' $smart.model_name
+        Definir-BSTSmart $disco 'serial' $smart.serial_number
+        Definir-BSTSmart $disco 'firmware' $smart.firmware_version
+
+        Definir-BSTSmart $disco 'enderecoSMART' $endereco
+        Definir-BSTSmart $disco 'protocoloSMART' $smart.device.protocol
+        Definir-BSTSmart $disco 'codigoSMART' $codigoRetorno
+        Definir-BSTSmart $disco 'smartAprovado' $smart.smart_status.passed
+
+        Definir-BSTSmart $disco 'familiaModelo' $smart.model_family
+        Definir-BSTSmart $disco 'rpm' $smart.rotation_rate
+        Definir-BSTSmart $disco 'formatoFisico' $smart.form_factor.name
+
+        Definir-BSTSmart $disco 'horas' $smart.power_on_time.hours
+        Definir-BSTSmart $disco 'vezesLigado' $smart.power_cycle_count
+
+        Definir-BSTSmart $disco 'temperatura' $smart.temperature.current
+        Definir-BSTSmart $disco 'temperaturaMaxHistorica' $smart.temperature.lifetime_max
+        Definir-BSTSmart $disco 'temperaturaMinHistorica' $smart.temperature.lifetime_min
+
+        Definir-BSTSmart $disco 'limiteTemperaturaAlerta' $smart.temperature.op_limit_max
+        Definir-BSTSmart $disco 'limiteTemperaturaCritica' $smart.temperature.critical_limit_max
+
+        if ($null -ne $disco.horas) {
+            $disco.dias = [math]::Round($disco.horas / 24, 2)
+            $disco.anos = [math]::Round($disco.horas / 8760, 2)
+        }
+
+        # SSD NVMe
+
+        $nvme = $smart.nvme_smart_health_information_log
+
+        if ($nvme) {
+
+            $disco.tipo = 'SSD'
+
+            Definir-BSTSmart $disco 'desgaste' $nvme.percentage_used
+
+            if ($null -ne $nvme.percentage_used) {
+                $disco.vidaRestante = [math]::Max(
+                    0, 100 - [int]$nvme.percentage_used
+                )
+            }
+
+            Definir-BSTSmart $disco 'reservaDisponivel' $nvme.available_spare
+            Definir-BSTSmart $disco 'limiteReserva' $nvme.available_spare_threshold
+
+            Definir-BSTSmart $disco 'alertaCriticoNVMe' $nvme.critical_warning
+            Definir-BSTSmart $disco 'desligamentosInseguros' $nvme.unsafe_shutdowns
+
+            Definir-BSTSmart $disco 'errosIntegridadeMidia' $nvme.media_errors
+            Definir-BSTSmart $disco 'registrosLogErros' $nvme.num_err_log_entries
+
+            Definir-BSTSmart $disco 'sensoresTemperatura' $nvme.temperature_sensors
+
+            Definir-BSTSmart $disco 'tempoTemperaturaAlerta' $nvme.warning_temp_time
+            Definir-BSTSmart $disco 'tempoTemperaturaCritica' $nvme.critical_comp_time
+
+            if ($null -ne $nvme.data_units_read) {
+                $tb = [math]::Round(
+                    ([double]$nvme.data_units_read * 512000) / 1e12, 3
+                )
+
+                Definir-BSTSmart $disco 'totalLidoTB' $tb
+            }
+
+            if ($null -ne $nvme.data_units_written) {
+                $tb = [math]::Round(
+                    ([double]$nvme.data_units_written * 512000) / 1e12, 3
+                )
+
+                Definir-BSTSmart $disco 'totalGravadoTB' $tb
+            }
+        }
+
+        # HDD mecanico com atributos ATA
+
+        if ($smart.rotation_rate -gt 0) {
+
+            $disco.tipo = 'HDD'
+            $disco.desgaste = $null
+            $disco.vidaRestante = $null
+
+            $mapa = @(
+                @{Nome='setoresRealocados'; Id=5; Atributo='Reallocated_Sector_Ct'}
+                @{Nome='setoresPendentes'; Id=197; Atributo='Current_Pending_Sector'}
+                @{Nome='setoresIncorrigiveis'; Id=198; Atributo='Offline_Uncorrectable'}
+                @{Nome='errosIncorrigiveisReportados'; Id=187; Atributo='Reported_Uncorrect'}
+                @{Nome='errosCRC'; Id=199; Atributo='UDMA_CRC_Error_Count'}
+                @{Nome='ciclosPartidaParada'; Id=4; Atributo='Start_Stop_Count'}
+                @{Nome='ciclosCargaDescarga'; Id=193; Atributo='Load_Cycle_Count'}
+                @{Nome='falhasPartidaMotor'; Id=10; Atributo='Spin_Retry_Count'}
+            )
+
+            foreach ($item in $mapa) {
+
+                $valor = Obter-BSTAtributo `
+                    $smart $item.Id $item.Atributo
+
+                Definir-BSTSmart $disco $item.Nome $valor
+            }
+        }
+
+        # Preserva atributos originais para auditoria.
+
+        Definir-BSTSmart $disco 'atributosATA' $smart.ata_smart_attributes.table
+
+        Definir-BSTSmart $disco 'logErrosNVMe' $smart.nvme_error_information_log.table
+
+        Definir-BSTSmart $disco 'dadosSMARTOriginais' $smart
+
+        Write-Host "SMART coletado: $($disco.modelo)" `
+            -ForegroundColor Green
+    }
+
+    # FIM BST SMART ENGINE
+
+    $historico = Join-Path $pasta 'Historico'
+    New-Item -ItemType Directory -Path $historico -Force | Out-Null
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    $anterior = $null
+    $ultimo = Get-ChildItem -LiteralPath $historico -Filter '*.json' -File | Sort-Object Name -Descending | Select-Object -First 1
+    if($ultimo){try{$anterior=Get-Content -LiteralPath $ultimo.FullName -Raw -Encoding UTF8 | ConvertFrom-Json}catch{}}
+    foreach($d in $discos){
+        $alertas=@(); $nivel='Sem alertas nos dados disponíveis'
+        if($d.smartAprovado -eq $false -or $d.estado -eq 'Unhealthy' -or $d.alertaCriticoNVMe -gt 0){$alertas+='Falha ou alerta crítico informado pelo dispositivo.'; $nivel='Crítico'}
+        foreach($p in @('setoresRealocados','setoresPendentes','setoresIncorrigiveis','errosIncorrigiveisReportados','errosIntegridadeMidia','errosCRC','errosLeituraNaoCorrigidos','errosGravacaoNaoCorrigidos')){if($d.$p -gt 0){$alertas+= "$p : $($d.$p)"}}
+        if($d.estado -eq 'Warning'){$alertas+='Windows informa advertência.'}
+        if($null -ne $d.desgaste -and $d.desgaste -ge 100){$alertas+='Estimativa de resistência nominal consumida.'}
+        if($null -ne $d.temperatura -and $d.limiteTemperaturaAlerta -gt 0 -and $d.temperatura -ge $d.limiteTemperaturaAlerta){$alertas+='Temperatura atingiu limite de advertência do dispositivo.'}
+        foreach($at in $d.atributosATA){if($at.when_failed){$alertas+= "Atributo $($at.name): $($at.when_failed)"}}
+        if($alertas.Count -and $nivel -ne 'Crítico'){$nivel='Atenção'}
+        if(!$alertas.Count -and $null -eq $d.smartAprovado){$nivel='Dados SMART insuficientes'}
+        $d | Add-Member -NotePropertyName avaliacaoBST -NotePropertyValue $nivel -Force
+        $d | Add-Member -NotePropertyName alertasBST -NotePropertyValue @($alertas) -Force
+        $comparacao=@()
+        if($anterior -and $anterior.computador -eq $env:COMPUTERNAME -and $d.serial -and $d.fonteSMART -eq 'Smartmontools + Windows'){
+            $atuais=@($discos | Where-Object {$_.serial -eq $d.serial -and $_.modelo -eq $d.modelo})
+            $prev=@($anterior.discos | Where-Object {$_.serial -eq $d.serial -and $_.modelo -eq $d.modelo -and $_.fonteSMART -eq $d.fonteSMART})
+            if($atuais.Count -eq 1 -and $prev.Count -eq 1){foreach($p in @('horas','desgaste','vezesLigado','setoresRealocados','setoresPendentes','errosIncorrigiveisReportados','errosIntegridadeMidia','desligamentosInseguros')){if($null -ne $d.$p -and $null -ne $prev[0].$p){$comparacao += [pscustomobject]@{indicador=$p;anterior=$prev[0].$p;atual=$d.$p;variacao=([double]$d.$p-[double]$prev[0].$p)}}}}
+        }
+        $d | Add-Member -NotePropertyName comparacaoBST -NotePropertyValue @($comparacao) -Force
+    }
+    $dados=[pscustomobject]@{versao='13 Pro';geradoEm=$agora;computador=$env:COMPUTERNAME;anterior=if($anterior){$anterior.geradoEm}else{$null};discos=@($discos)}
+    $json=ConvertTo-Json -InputObject $dados -Depth 50
+    $stamp=Get-Date -Format 'yyyyMMdd-HHmmss-fffffff'
+    [IO.File]::WriteAllText((Join-Path $historico "$stamp.json"),$json,$utf8)
+    [IO.File]::WriteAllText((Join-Path $pasta 'BST-DiskHealth.json'),$json,$utf8)
+    $discos | Select-Object numero,modelo,serial,tipo,barramento,firmware,capacidadeBytes,fonteSMART,estado,smartAprovado,avaliacaoBST,temperatura,horas,vezesLigado,desgaste,vidaRestante,totalLidoTB,totalGravadoTB,setoresRealocados,setoresPendentes,errosIncorrigiveisReportados,errosIntegridadeMidia | Export-Csv -LiteralPath (Join-Path $pasta 'BST-DiskHealth.csv') -NoTypeInformation -Encoding UTF8 -Delimiter ';'
+    $json=$json.Replace('&','\u0026').Replace('<','\u003c').Replace('>','\u003e')
+    $html=@"
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>BST Disk Health Pro</title><style>
+*{box-sizing:border-box}body{margin:0;background:#101218;color:#e8eaf0;font:15px Segoe UI,Arial,sans-serif}main{max-width:1300px;margin:auto;padding:30px}header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:15px}h1{margin:0;font-size:32px}h1 b{color:#ef4444}small,.muted{color:#a4adbd}button,a.action{background:#b91c1c;color:white;padding:10px 15px;border:0;border-radius:7px;text-decoration:none;cursor:pointer;font:inherit}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}.tile,article{background:#1b202b;border:1px solid #343c4b;border-radius:12px;padding:18px}.tile strong{display:block;font-size:25px;margin-top:8px;overflow-wrap:anywhere}article{margin:20px 0}h2{margin:0 0 8px;overflow-wrap:anywhere}h3{font-size:16px;margin:22px 0 8px}.hero{display:flex;align-items:center;gap:24px;flex-wrap:wrap}.ring{width:130px;height:130px;border-radius:50%;display:grid;place-items:center}.ring span{background:#1b202b;width:108px;height:108px;border-radius:50%;display:grid;place-items:center;font-size:28px;font-weight:bold}.ok{color:#4ade80}.warn{color:#fbbf24}.bad{color:#f87171}.alert{border-left:4px solid #f59e0b;padding:12px;background:#29251d;margin:12px 0}.scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:9px;border-bottom:1px solid #394150}details{margin-top:15px}summary{cursor:pointer}footer{margin-top:25px;color:#a4adbd}@media print{body,article,.tile,.ring span{background:white;color:black}main{padding:0}button,a.action{display:none}article,.tile{border:1px solid #aaa;break-inside:avoid}.muted,small,footer{color:#444}.alert{background:white}.ok,.warn,.bad{color:black}}
+</style><main><header><div><h1><b>BST</b> Disk Health Pro</h1><small id="sub"></small></div><div><a class="action" href="BST-DiskHealth.csv">CSV</a> <a class="action" href="BST-DiskHealth.json">JSON</a> <button onclick="window.print()">Imprimir / PDF</button></div></header><div class="grid" id="summary"></div><div id="disks"></div><footer>BRITOS SOLUÇÕES TECNOLÓGICAS • BST Install v13<br>Diagnóstico somente leitura. N/D significa não disponível. Vida estimada não é garantia de durabilidade. Execute a opção D para atualizar. Histórico local sem exclusão automática.</footer></main><script type="application/json" id="data">__DATA__</script><script>
+const data=JSON.parse(document.getElementById('data').textContent), E=(tag,cls,txt)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(txt!==undefined)e.textContent=txt;return e}, fmt=(v,u='')=>v===null||v===undefined||v===''?'N/D':(typeof v==='number'?v.toLocaleString('pt-BR',{maximumFractionDigits:3}):String(v))+u;
+function tile(p,k,v){const t=E('div','tile');t.append(E('small','',k),E('strong','',v));p.append(t)}
+function group(p,title,items){p.append(E('h3','',title));const g=E('div','grid');for(const [k,v] of items)tile(g,k,v);p.append(g)}
+function table(p,headers,rows){const w=E('div','scroll'),t=E('table'),h=E('tr');headers.forEach(x=>h.append(E('th','',x)));t.append(h);rows.forEach(r=>{const tr=E('tr');r.forEach(x=>tr.append(E('td','',fmt(x))));t.append(tr)});w.append(t);p.append(w)}
+document.getElementById('sub').textContent=data.computador+' • '+data.geradoEm;const s=document.getElementById('summary'),ds=data.discos||[];tile(s,'Discos',ds.length);tile(s,'Capacidade total',fmt(ds.reduce((a,d)=>a+(d.capacidadeBytes||0),0)/1e12,' TB'));tile(s,'Com alertas',ds.filter(d=>d.alertasBST?.length).length);tile(s,'SMART aprovado',ds.filter(d=>d.smartAprovado===true).length);
+for(const d of ds){const a=E('article');a.append(E('h2','', 'Disco '+d.numero+' • '+d.modelo),E('small','', [d.tipo,d.barramento,d.fonteSMART].filter(Boolean).join(' • ')));const h=E('div','hero'),r=E('div','ring');const v=d.vidaRestante;r.style.background=v==null?'#424957':'conic-gradient(#4ade80 '+Math.max(0,Math.min(100,v))+'%, #424957 0)';r.append(E('span','',fmt(v,'%')));const b=E('div');b.append(E('small','','Vida estimada (SSD)'),E('h3',d.avaliacaoBST==='Crítico'?'bad':d.avaliacaoBST==='Atenção'?'warn':'',d.avaliacaoBST),E('p','','SMART: '+(d.smartAprovado===true?'Aprovado':d.smartAprovado===false?'Reprovado':'N/D')+' | Windows: '+fmt(d.estado)));h.append(r,b);a.append(h);
+group(a,'Uso e temperatura',[['Temperatura atual',fmt(d.temperatura,' °C')],['Máxima histórica',fmt(d.temperaturaMaxHistorica,' °C')],['Limite de alerta',fmt(d.limiteTemperaturaAlerta,' °C')],['Limite crítico',fmt(d.limiteTemperaturaCritica,' °C')],['Horas ligado',fmt(d.horas,' h')],['Dias equivalentes',fmt(d.dias)],['Vezes ligado',fmt(d.vezesLigado)],['Desgaste',fmt(d.desgaste,'%')]]);
+if(d.protocoloSMART==='NVMe')group(a,'Indicadores NVMe',[['Reserva',fmt(d.reservaDisponivel,'%')],['Dados lidos',fmt(d.totalLidoTB,' TB')],['Dados gravados',fmt(d.totalGravadoTB,' TB')],['Desligamentos inseguros',fmt(d.desligamentosInseguros)],['Erros de mídia',fmt(d.errosIntegridadeMidia)],['Registros no log (não equivalem a defeitos)',fmt(d.registrosLogErros)]]);
+if(d.tipo==='HDD')group(a,'Indicadores mecânicos',[['Setores realocados',fmt(d.setoresRealocados)],['Setores pendentes',fmt(d.setoresPendentes)],['Setores incorrigíveis',fmt(d.setoresIncorrigiveis)],['Erros incorrigíveis reportados',fmt(d.errosIncorrigiveisReportados)],['Erros CRC',fmt(d.errosCRC)],['Partidas/paradas',fmt(d.ciclosPartidaParada)],['Carga/descarga',fmt(d.ciclosCargaDescarga)],['Rotação',fmt(d.rpm,' RPM')]]);
+group(a,'Identificação e Windows',[['Serial',fmt(d.serial)],['Firmware',fmt(d.firmware)],['Capacidade',fmt(d.capacidadeBytes/1e9,' GB')],['Particionamento',fmt(d.particionamento)],['Disco de boot',d.discoBoot==null?'N/D':d.discoBoot?'Sim':'Não'],['Erros leitura Windows',fmt(d.errosLeitura)],['Erros gravação Windows',fmt(d.errosGravacao)],['Latência máxima leitura',fmt(d.latenciaLeituraMax,' ms')]]);
+if(d.alertasBST?.length){const q=E('div','alert');q.append(E('strong','','Recomendação: priorize backup e investigação.'));d.alertasBST.forEach(x=>q.append(E('p','',x)));a.append(q)}
+a.append(E('h3','','Comparação com diagnóstico anterior'));if(d.comparacaoBST?.length)table(a,['Indicador','Anterior','Atual','Variação'],d.comparacaoBST.map(x=>[x.indicador,x.anterior,x.atual,x.variacao]));else a.append(E('p','muted','Sem comparação confiável disponível.'));a.append(E('small','','Contadores podem ser reiniciados pelo dispositivo.'));
+if(d.atributosATA?.length){const det=E('details');det.append(E('summary','','Atributos SMART ATA completos'));table(det,['ID','Atributo','Valor','Pior','Limite','Bruto','Falha'],d.atributosATA.map(x=>[x.id,x.name,x.value,x.worst,x.thresh,x.raw?.string,x.when_failed]));a.append(det)}if(d.logErrosNVMe?.length){const det=E('details');det.append(E('summary','','Registros NVMe disponíveis'));table(det,['Contador','Descrição'],d.logErrosNVMe.map(x=>[x.error_count,x.status_field?.string]));a.append(det)}document.getElementById('disks').append(a)}
+</script></html>
+"@
+    $destino=Join-Path $pasta 'BST-DiskHealth.html'
+    [IO.File]::WriteAllText($destino,$html.Replace('__DATA__',$json),$utf8)
+    Write-Host "Relatorio: $destino" -ForegroundColor Green
     Start-Process -FilePath $destino
 }
 
@@ -1552,13 +1986,13 @@ for(const d of data.discos){
 # BST v13 - Licenciamento: consultas oficiais e abertura de paginas, sem ativacao automatica.
 function Menu-LicenciamentoBST {
     while ($true) {
-        Write-Host "`nBST - ATIVACAO E LICENCIAMENTO" -ForegroundColor Cyan
+        Write-Host "`nBST - FERRAMENTAS E LICENCIAMENTO" -ForegroundColor Cyan
         Write-Host '[1] Consultar ativacao do Windows'
         Write-Host '[2] Abrir configuracoes oficiais de ativacao'
         Write-Host '[3] Inserir chave valida do Windows (confirmacao)'
         Write-Host '[4] Consultar licenciamento do Office instalado'
-        Write-Host '[5] Abrir get.activated.win no navegador (sem executar comandos)'
-        Write-Host '[6] Executar comando externo get.activated.win (confirmacao)'
+        Write-Host '[5] Ferramenta externa de licenciamento'
+        Write-Host '[6] Chris Titus Tech - Windows Utility'
         Write-Host '[0] Voltar'
         $op = (Read-Host 'Escolha').Trim()
         if ($op -eq '0') { return }
@@ -1573,8 +2007,8 @@ function Menu-LicenciamentoBST {
                 '2' { Start-Process 'ms-settings:activation' }
                 '3' {
                     Write-Host 'Use somente uma chave adquirida legitimamente para esta edicao do Windows.' -ForegroundColor Yellow
-                    $confirmacao = Read-Host 'Digite INSTALAR para abrir a tela oficial de alteracao de chave'
-                    if ($confirmacao -ceq 'INSTALAR') { Start-Process 'ms-settings:activation' }
+                    $confirmacao = Read-Host 'Deseja abrir as configuracoes de ativacao? (S/N)'
+                    if ($confirmacao -ieq 'S') { Start-Process 'ms-settings:activation' }
                     else { Write-Host 'Operacao cancelada.' }
                 }
                 '4' {
@@ -1595,15 +2029,56 @@ function Menu-LicenciamentoBST {
                     }
                 }
                 '5' {
-                    Write-Host 'Site de terceiros, nao oficial da Microsoft. Nenhum comando sera executado.' -ForegroundColor Yellow
-                    if ((Read-Host 'Digite ABRIR para acessar no navegador') -ceq 'ABRIR') {
-                        Start-Process 'https://get.activated.win'
+                    Write-Host 'ATENCAO: Script de terceiros, nao oficial da Microsoft.' -ForegroundColor Yellow
+                    Write-Host 'O comando baixa e executa codigo remoto, que pode modificar o Windows/Office.' -ForegroundColor Yellow
+                    Write-Host 'Comando: irm https://get.activated.win | iex'
+
+                    $confirmacao = (Read-Host 'Deseja executar o comando externo? (S/N)').Trim()
+
+                    if ($confirmacao -ieq 'S') {
+                        $powershell = Join-Path $PSHOME 'powershell.exe'
+                        $comando = 'irm https://get.activated.win | iex'
+                        $codificado = [Convert]::ToBase64String(
+                            [Text.Encoding]::Unicode.GetBytes($comando)
+                        )
+
+                        Start-Process -FilePath $powershell `
+                            -ArgumentList @('-NoProfile','-NoExit','-EncodedCommand',$codificado) `
+                            -ErrorAction Stop
+
+                        Write-Host 'Comando iniciado em outra janela do PowerShell.' -ForegroundColor Green
+                    }
+                    else {
+                        Write-Host 'Operacao cancelada.' -ForegroundColor Yellow
                     }
                 }
+
+                '6' {
+                    Write-Host "`nCHRIS TITUS TECH - WINDOWS UTILITY" -ForegroundColor Cyan
+                    Write-Host 'Ferramenta externa de terceiros.' -ForegroundColor Yellow
+                    Write-Host 'Pode modificar configuracoes do Windows.' -ForegroundColor Yellow
+
+                    $confirmacao = (Read-Host 'Deseja executar o WinUtil? (S/N)').Trim()
+
+                    if ($confirmacao -ieq 'S') {
+                        $PowerShell = Join-Path $PSHOME 'powershell.exe'
+                        $Comando = 'irm https://christitus.com/win | iex'
+
+                        Start-Process -FilePath $PowerShell `
+                            -ArgumentList @('-NoProfile','-NoExit','-Command',$Comando) `
+                            -ErrorAction Stop
+
+                        Write-Host 'WinUtil iniciado em outra janela do PowerShell.' -ForegroundColor Green
+                    }
+                    else {
+                        Write-Host 'Operacao cancelada.' -ForegroundColor Yellow
+                    }
+                }
+
                 default { Write-Host 'Opcao invalida.' -ForegroundColor Yellow }
             }
         } catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
-        Read-Host 'ENTER para continuar'
+
     }
 }
 
@@ -1687,8 +2162,8 @@ function Atualizar-ProprioBST {
         if ($erros.Count -gt 0) { throw "Arquivo remoto com $($erros.Count) erro(s) de sintaxe." }
         Write-Host 'Hash e sintaxe conferidos. A origem remota ainda deve ser confiavel.' -ForegroundColor Green
         Write-Host 'A versao publicada sera aberta em outra janela. A sessao atual nao sera sobrescrita.'
-        $resposta = (Read-Host 'Digite ATUALIZAR para abrir a versao baixada').Trim()
-        if ($resposta -cne 'ATUALIZAR') {
+        $resposta = (Read-Host 'Deseja abrir a versao atualizada? (S/N)').Trim()
+        if ($resposta -ine 'S') {
             Write-Host 'Atualizacao cancelada.' -ForegroundColor Yellow
             return $false
         }
@@ -1712,15 +2187,15 @@ function Atualizar-ProprioBST {
 Preparar-BST
 try { $programas = @(Ler-Catalogo) } catch { Write-Host $_ -ForegroundColor Red; Read-Host 'ENTER para sair'; exit 1 }
 while ($true) {
-    Clear-Host
-    Write-Host '========================================' -ForegroundColor Cyan
+    # Nao limpar a tela: preservar os resultados da tarefa anterior.
+    Write-Host "`n========================================" -ForegroundColor Cyan
     Write-Host '       BST INSTALL - PROGRAMAS' -ForegroundColor Cyan
     Write-Host '========================================' -ForegroundColor Cyan
     for ($i = 0; $i -lt $programas.Count; $i++) { Write-Host ('[{0}] {1}' -f ($i + 1), $programas[$i].nome) }
     Write-Host '[A] Verificar/atualizar programas instalados'
     Write-Host '[L] Limpeza e otimizacao do Windows'
     Write-Host '[D] Saude dos SSDs / HDs - painel grafico'
-    Write-Host '[M] Ativacao e licenciamento'
+    Write-Host '[M] Ferramentas e Licenciamento'
     Write-Host '[E] Diagnostico de espaco na unidade Windows (somente leitura)'
     Write-Host '[U] Atualizar/reiniciar BST Install pela internet'
     Write-Host '[R] Recarregar catalogo'
@@ -1729,7 +2204,7 @@ while ($true) {
     if ($opcao -eq '0') { break }
     if ($opcao -match '^[aA]$') {
         Atualizar-ProgramasBST $programas
-        Read-Host 'ENTER para voltar ao menu'
+
         continue
     }
     if ($opcao -match '^[lL]$') {
@@ -1738,22 +2213,22 @@ while ($true) {
     }
     if ($opcao -match '^[dD]$') {
         try { Abrir-DiskHealthBST } catch { Write-Host "Falha no diagnostico: $($_.Exception.Message)" -ForegroundColor Red }
-        Read-Host 'ENTER para voltar ao menu'
+
         continue
     }
     if ($opcao -match '^[mM]$') { Menu-LicenciamentoBST; continue }
     if ($opcao -match '^[eE]$') {
         try { Diagnostico-EspacoBST } catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
-        Read-Host 'ENTER para voltar ao menu'
+
         continue
     }
     if ($opcao -match '^[uU]$') {
         if (Atualizar-ProprioBST) { break }
-        Read-Host 'ENTER para voltar ao menu'
+
         continue
     }
     if ($opcao -match '^[rR]$') {
-        try { $programas = @(Ler-Catalogo) } catch { Write-Host $_ -ForegroundColor Red; Read-Host 'ENTER para continuar' }
+        try { $programas = @(Ler-Catalogo) } catch { Write-Host $_ -ForegroundColor Red }
         continue
     }
     $selecoes = @($opcao -split ',' | ForEach-Object { $_.Trim() })
@@ -1764,12 +2239,13 @@ while ($true) {
     })
     if ($selecoes.Count -eq 0 -or $invalidas.Count -gt 0) {
         Write-Host 'Opcao invalida.' -ForegroundColor Yellow
-        Read-Host 'ENTER para continuar'
+
         continue
     }
     foreach ($n in ($selecoes | Select-Object -Unique)) {
         try { Instalar-Programa $programas[([int]$n) - 1] }
         catch { Write-Host "Falha: $($_.Exception.Message)" -ForegroundColor Red }
     }
-    Read-Host 'ENTER para voltar ao menu'
+    Write-Host "`nTarefa finalizada. Escolha outra opcao no menu abaixo." -ForegroundColor Green
+
 }
